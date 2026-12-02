@@ -260,5 +260,5 @@ data(penguins)
 ```{webr}
 install.packages("usethis")
 library(usethis)
-usethis::use_course("https://github.com/RonjaCaelilia/intro_to_r_reg/archive/refs/heads/main.zip")
+usethis::use_course("https://github.com/RonjaCaelilia/intro_to_r_reg/archive/refs/heads/master.zip")
 ```
