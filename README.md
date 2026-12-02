@@ -10,7 +10,7 @@ In this course, we'll focus on
 
 - basic data wrangling, 
 - descriptive statistics, 
-- data visualizations, and
+- regressions, and
 - reporting.
 
 ## Aims
@@ -43,7 +43,10 @@ The aims of this course are in the following fields.
 
 1.  Creating basic graphs with `ggplot2`
 2.  Getting used to `aesthetics` and `geometries`
-3.  Prettifying `ggplot2` graphs with `labs` and `theme`s
+
+
+### Regressions
+Get to know the Basics of an OLS
 
 ### Quarto
 
@@ -58,18 +61,18 @@ The aims of this course are in the following fields.
 
 ## Assignment
 
-The final assignment is due by 31 December 2026.
+The final assignment is due by 15 January 2027.
 You will use the skills you've learned in this course to work on it.
 
 ## Time plan
 
-### 19 November
+### 03 December
 
 - Introduction to `R`, `RStudio` and `Quarto`
-- Introduction to `dplyr`
+- Visualizations
 
-### 20 November
+### 04 December
 
 - Create your own report with `Quarto`
-- Prettify your graphs with `theme_` and `labs()`
-- Run a first regression
+- Introduction to `dplyr`
+- Regressions
