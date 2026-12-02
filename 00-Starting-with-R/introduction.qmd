@@ -32,7 +32,7 @@ filters:
 ![](images/data-science-explore.png)
 
 
-# Why Focus on Data Visualization?
+# Why Focus on Regression?
 
 - its a key part of data analysis
 - helps to understand the data
@@ -260,5 +260,5 @@ data(penguins)
 ```{webr}
 install.packages("usethis")
 library(usethis)
-usethis::use_course("https://github.com/RonjaCaelilia/intro-to-r/archive/refs/heads/main.zip")
+usethis::use_course("use_course("RonjaCaelilia/intro_to_r_reg")")
 ```
