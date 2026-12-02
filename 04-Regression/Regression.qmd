@@ -3,13 +3,14 @@ title: Regressions with `fixest` in `R`
 subtitle: TU Dresden
 author: Sarah Listabarth and Ronja Huhn
 
-format: 
+format:
   revealjs:
     scrollable: true
     self-contained: true
-    
+
 execute:
   warning: false
+  message: false
 ---
 
 ```{r}
@@ -18,6 +19,14 @@ execute:
 library(palmerpenguins)
 library(ggplot2)
 library(dplyr)
+library(fixest)
+library(modelsummary)
+
+# explicit, because R >= 4.5 also ships a (differently named) `penguins` dataset
+penguins <- palmerpenguins::penguins
+
+penguins_clean <- penguins |>
+  filter(!is.na(sex), !is.na(bill_length_mm), !is.na(flipper_length_mm))
 ```
 
 
@@ -30,9 +39,7 @@ We can see a relationship, but can't put numbers to it just yet!
 #| fig-cap: Scatter plot
 #| echo: false
 
-data(penguins)
-penguins |>
-  filter(!is.na(sex)) |>
+penguins_clean |>
   ggplot() +
   geom_point(aes(bill_length_mm, flipper_length_mm, col = sex)) +
   labs(
@@ -42,28 +49,262 @@ penguins |>
     y = "Flipper length (mm)",
     col = "Sex"
   )
-
 ```
+
+Questions we want to answer: *How much* longer are flippers when the bill is 1 mm longer? Is that difference *real* or just chance?
+
+
+## Population vs. sample
+
+**Population model** (the relationship we are interested in):
+
+$$
+y = \beta_0 + \beta_1 x + u
+$$
+
+- $\beta_0, \beta_1$: true but **unknown** population parameters
+- $u$: error term (everything else that affects $y$, unobserved)
+
+. . .
+
+We draw a random **sample**. For each observation $i$ in the sample:
+
+$$
+y_i = \beta_0 + \beta_1 x_i + u_i
+$$
+
+- $y_i$ and $x_i$ are what we **observe**, $u_i$ we do **not** observe
+
+. . .
+
+From the sample we **estimate** the parameters and get the fitted line:
+
+$$
+\hat{y}_i = \hat\beta_0 + \hat\beta_1 x_i
+$$
+
+The hat ( $\hat{}$ ) means: *estimated from our sample*.
+
+
+## How do we find the line? Residuals
+
+```{r}
+#| label: fig-residuals
+#| echo: false
+
+set.seed(1)
+small <- penguins_clean |> slice_sample(n = 25)
+fit_small <- lm(flipper_length_mm ~ bill_length_mm, data = small)
+small <- small |>
+  mutate(fitted = fitted(fit_small), resid = resid(fit_small))
+
+biggest <- small |> slice_max(abs(resid), n = 1)
+
+ggplot(small, aes(bill_length_mm, flipper_length_mm)) +
+  geom_segment(aes(xend = bill_length_mm, yend = fitted),
+               col = "firebrick", linewidth = 0.7) +
+   geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+            col = "steelblue", linewidth = 1.2) +
+  geom_point(size = 2) +
+  annotate("text",
+           x = biggest$bill_length_mm + 0.4,
+           y = (biggest$flipper_length_mm + biggest$fitted) / 2,
+           label = "hat(u)[i] == y[i] - hat(y)[i]",
+           parse = TRUE, hjust = 0, col = "firebrick", size = 5) +
+  labs(x = "Bill length (mm)", y = "Flipper length (mm)")
+```
+
+The **residual** $\hat u_i = y_i - \hat y_i$ is the vertical distance between an observation and the line.
+
 
 ## Ordinary least squares (OLS)
 
-$$
-y_i = \beta_0 + \beta_1 x_{1i} + \beta_2 x_{2i} + \epsilon
-$$
-
-We regress the *dependent variable* ($y_i$) on the *independent variables* ($x_1i, x_2i$).
-$i$ is the level of observation, e.g. persons or countries.
-$\epsilon$ is the error term, $\beta_0$ is a constant.
-
-## Formulas in `R`
-
-
-How we write it mathematically:
+**Idea:** Choose $\hat\beta_0$ and $\hat\beta_1$ so that the **sum of squared residuals** is as small as possible:
 
 $$
-y_i = \beta_0 + \beta_1 x_{1i} + \beta_2 x_{2i} + \epsilon
+\min_{\hat\beta_0, \hat\beta_1} \sum_{i=1}^{n} \hat u_i^2 = \sum_{i=1}^{n} \left(y_i - \hat\beta_0 - \hat\beta_1 x_i\right)^2
 $$
-How we write it in `R`:
+
+Why **squared**?
+
+- Positive and negative residuals would otherwise cancel out
+- Large errors are punished more than small ones
+
+
+## OLS beats any other line
+
+```{r}
+#| label: fig-ssr-compare
+#| echo: false
+#| fig-height: 4
+
+lines <- tibble(
+  model = c("OLS line", "Flat line at the mean"),
+  intercept = c(coef(fit_small)[1], mean(small$flipper_length_mm)),
+  slope = c(coef(fit_small)[2], 0)
+)
+
+plot_data <- small |>
+  select(bill_length_mm, flipper_length_mm) |>
+  cross_join(lines) |>
+  mutate(pred = intercept + slope * bill_length_mm,
+         sq = (flipper_length_mm - pred)^2) |>
+  group_by(model) |>
+  mutate(label = paste0(model, ":  sum of squared residuals = ",
+                        format(round(sum(sq)), big.mark = ","))) |>
+  ungroup()
+
+ggplot(plot_data, aes(bill_length_mm, flipper_length_mm)) +
+  geom_segment(aes(xend = bill_length_mm, yend = pred), col = "firebrick") +
+  geom_smooth(data = filter(plot_data, model == "OLS line"),
+              method = "lm", formula = y ~ x, se = FALSE,
+              col = "steelblue", linewidth = 1.1) +
+  geom_smooth(data = filter(plot_data, model == "Flat line at the mean"),
+              method = "lm", formula = y ~ 1, se = FALSE,
+              col = "steelblue", linewidth = 1.1) +
+  geom_point() +
+  facet_wrap(~ label) +
+  labs(x = "Bill length (mm)", y = "Flipper length (mm)")
+```
+
+No other line has a smaller sum of squared residuals than the OLS line.
+
+
+## Simple regression in `R` with `fixest`
+
+Mathematically: $y_i = \beta_0 + \beta_1 x_i + u_i$ $\quad$ In `R`: `y ~ x`
+
+```{r}
+#| label: simple-regression
+#| echo: true
+
+library(fixest)
+
+regression_simple <- feols(flipper_length_mm ~ bill_length_mm,
+                           data = penguins)
+
+```
+
+The intercept $\beta_0$ and the error term are added automatically. Rows with missing values are dropped.
+
+
+## Regression output with `modelsummary` {.smaller}
+
+```{r}
+#| label: regression-table-simple
+#| echo: true
+
+library(modelsummary)
+modelsummary(regression_simple, stars = TRUE)
+```
+
+
+## How do we read the table? {.smaller}
+
+```{r}
+#| label: extract-numbers-simple
+#| echo: false
+
+b_s <- coef(regression_simple)
+s_s <- se(regression_simple)
+b_bill_s <- b_s["bill_length_mm"]
+```
+
+**Coefficient `bill_length_mm` = `r round(b_bill_s, 2)`**  
+Penguins with a 1 mm longer bill have, on average, `r round(abs(b_bill_s), 2)` mm `r ifelse(b_bill_s > 0, "longer", "shorter")` flippers.
+
+**`(Intercept)` = `r round(b_s["(Intercept)"], 1)`**  
+Predicted flipper length for a penguin with a bill length of 0 mm. This is not meaningful here; it just fixes the height of the line.
+
+**Standard error** (in parentheses under the coefficient)  
+How much the estimate $\hat\beta$ would vary if we drew a **different sample** from the population. A small SE means a precise estimate.
+
+- Rule of thumb: $|\hat\beta| / SE > 2$ → significant at the 5 % level
+- Here: `r round(b_bill_s, 2)` / `r round(s_s["bill_length_mm"], 2)` = `r round(b_bill_s / s_s["bill_length_mm"], 1)`
+
+**Stars** show the p-value: `+` p < 0.1, `*` p < 0.05, `**` p < 0.01, `***` p < 0.001 (see the note under the table)  
+→ How likely would we see an estimate this large if the true $\beta_1$ were 0?
+
+⚠️ These are **associations**, not necessarily causal effects!
+
+
+## $R^2$ and the other rows {.smaller}
+
+**$R^2$** = share of the variation in $y$ that our model explains  
+
+- Between 0 (explains nothing) and 1 (explains everything)
+- Compares our sum of squared residuals with that of the flat line at the mean:  
+  $R^2 = 1 - \frac{\text{SSR}_\text{OLS}}{\text{SSR}_\text{mean}}$
+- Here: $R^2$ = `r round(r2(regression_simple, "r2"), 2)` → about `r round(100 * r2(regression_simple, "r2"))` % of the variation in flipper length is explained by bill length
+
+A high $R^2$ does **not** mean the model is "correct" or causal.
+
+
+## Log-log models: interpreting in percent {.smaller}
+
+If we take the (natural) logarithm of **both** variables:
+
+$$
+\log(y_i) = \beta_0 + \beta_1 \log(x_i) + u_i
+$$
+
+```{r}
+#| label: log-regression
+#| echo: true
+
+regression_log <- feols(log(flipper_length_mm) ~ log(bill_length_mm),
+                        data = penguins)
+modelsummary(regression_log, stars = TRUE)
+```
+
+```{r}
+#| label: extract-numbers-log
+#| echo: false
+
+b_log <- coef(regression_log)["log(bill_length_mm)"]
+```
+
+**Interpretation:** A bill that is **1 % longer** is associated with flippers that are, on average, **`r round(abs(b_log), 2)` %** `r ifelse(b_log > 0, "longer", "shorter")`.  
+$\beta_1$ is an **elasticity**, and it does not depend on the units (mm, cm, …).
+
+
+## Plotting the regression line with `ggplot`
+
+```{r}
+#| label: fig-regression-line
+#| echo: true
+#| output-location: column
+
+penguins |>
+  ggplot(aes(x = bill_length_mm,
+             y = flipper_length_mm)) +
+  geom_point() +
+  geom_smooth(method = "lm",
+              formula = y ~ x) +
+  labs(
+    x = "Bill length (mm)",
+    y = "Flipper length (mm)"
+  )
+```
+
+- `geom_point()` draws the observations, `geom_smooth()` adds the line
+- **Important:** `method = "lm"` (linear model) makes it an OLS regression line. Without it, `ggplot` draws a curved (LOESS) line
+- The grey band is the 95 % confidence interval (remove it with `se = FALSE`)
+- This is exactly the line from `regression_simple`
+- For the log-log model, add `scale_x_log10()` and `scale_y_log10()`
+
+
+## More than one variable
+
+$$
+y_i = \beta_0 + \beta_1 x_{1i} + \beta_2 x_{2i} + u_i
+$$
+
+- We regress the *dependent variable* ($y_i$) on the *independent variables* ($x_{1i}, x_{2i}$)
+- $i$ is the level of observation, e.g. persons, countries or penguins
+- $\beta_1$: effect of $x_1$ **holding $x_2$ constant** (*ceteris paribus*)
+
+In `R`:
 
 ```{r}
 #| label: some-formula
@@ -74,12 +315,12 @@ y ~ x1 + x2
 flipper_length_mm ~ bill_length_mm + sex
 ```
 
-## Regression library: `fixest`
+
+## Multiple regression with `fixest`
 
 ```{r}
 #| label: first-regression
 #| echo: true
-library(fixest)
 
 regression_flipper <- feols(flipper_length_mm ~ bill_length_mm + sex, 
                             data = penguins)
@@ -87,23 +328,46 @@ regression_bill <- feols(bill_length_mm ~ flipper_length_mm + sex,
                          data = penguins)
 ```
 
-## Regression output with `modelsummary` {.smaller}
 
+## Regression output {.smaller}
 
 ```{r}
 #| label: regression-table
 #| echo: true
 
-library(modelsummary)
 modelsummary(regression_flipper, stars = TRUE)
 ```
 
-## Regression outputs of multiple regressions {.smaller}
+
+## Interpreting the coefficients {.smaller}
+
+```{r}
+#| label: extract-numbers
+#| echo: false
+
+b <- coef(regression_flipper)
+b_bill <- b["bill_length_mm"]
+b_male <- b["sexmale"]
+```
+
+**`bill_length_mm` = `r round(b_bill, 2)`**  
+Holding sex constant, penguins with a 1 mm longer bill have, on average, `r round(abs(b_bill), 2)` mm `r ifelse(b_bill > 0, "longer", "shorter")` flippers.
+
+**`sexmale` = `r round(b_male, 2)`**  
+`sex` is a categorical variable, and `female` is the reference category. Male penguins have, on average, `r round(abs(b_male), 2)` mm `r ifelse(b_male > 0, "longer", "shorter")` flippers than female penguins **with the same bill length**.
+
+**`(Intercept)` = `r round(b["(Intercept)"], 1)`**  
+Predicted flipper length for a female penguin with a bill length of 0 mm. This is not meaningful here.
+
+
+## Regression outputs of multiple regressions with `etable` {.smaller}
 
 ```{r}
 #| label: regression-table-multiple-regresssions
 #| echo: true
-list(Flipper = regression_flipper,
-     Bill = regression_bill) |> 
-  modelsummary(stars = TRUE)
+
+etable(regression_flipper, regression_bill,
+       headers = c("Flipper", "Bill"))
 ```
+
+Note: `etable` uses different star cut-offs than `modelsummary` (see the legend under the table).
